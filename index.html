@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Grade Analyzer</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom scrollbar for better aesthetics */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* Ensure table content wraps nicely */
+        #gradeTable th, #gradeTable td {
+            padding: 8px 12px;
+            text-align: left;
+            white-space: nowrap;
+        }
+    </style>
+    <script>
+        // --- Configuration (Based on Node.js Script) ---
+        const GRADING_SCALE = [
+            { grade: 'A', min: 90, color: 'bg-green-100', text: 'text-green-800', bar: 'bg-green-500' }, 
+            { grade: 'B', min: 80, color: 'bg-cyan-100', text: 'text-cyan-800', bar: 'bg-cyan-500' }, 
+            { grade: 'C', min: 70, color: 'bg-yellow-100', text: 'text-yellow-800', bar: 'bg-yellow-500' }, 
+            { grade: 'D', min: 60, color: 'bg-fuchsia-100', text: 'text-fuchsia-800', bar: 'bg-fuchsia-500' }, 
+            { grade: 'F', min: 0, color: 'bg-red-100', text: 'text-red-800', bar: 'bg-red-500' }
+        ];
+
+        // --- Core Calculation Functions ---
+        
+        /**
+         * Converts a weighted score (out of 100) into a letter grade with styling classes.
+         * @param {number} score The total weighted score.
+         * @returns {{grade: string, color: string, text: string, bar: string}} 
+         */
+        function calculateGrade(score) {
+            const scale = GRADING_SCALE.find(item => score >= item.min);
+            const defaultScale = GRADING_SCALE[GRADING_SCALE.length - 1]; // Grade F
+            
+            return scale || defaultScale;
+        }
+
+        /**
+         * Calculates the mean (average) of an array of numbers.
+         * @param {number[]} data Array of numerical scores.
+         * @returns {number} The average score.
+         */
+        function calculateAverage(data) {
+            if (data.length === 0) return 0;
+            const sum = data.reduce((acc, val) => acc + val, 0);
+            return sum / data.length;
+        }
+
+        /**
+         * Calculates the standard deviation of an array of numbers.
+         * @param {number[]} data Array of numerical scores.
+         * @param {number} mean Pre-calculated average of the data.
+         * @returns {number} The standard deviation.
+         */
+        function calculateStandardDeviation(data, mean) {
+            if (data.length <= 1) return 0;
+            const squaredDifferences = data.map(val => Math.pow(val - mean, 2));
+            const variance = calculateAverage(squaredDifferences);
+            return Math.sqrt(variance);
+        }
+
+        // --- Main Processing Logic ---
+
+        function processData(csvText) {
+            const lines = csvText.trim().split('\n').filter(line => line.trim().length > 0);
+            
+            if (lines.length <= 1) {
+                document.getElementById('output').innerHTML = '<p class="text-red-600 font-semibold">Error: The selected file is empty or only contains headers.</p>';
+                return;
+            }
+
+            const dataLines = lines.slice(1); // Skip header
+            const students = [];
+            const gradeCounts = {};
+            const totalScores = [];
+
+            // Initialize grade counts
+            GRADING_SCALE.forEach(s => gradeCounts[s.grade] = 0);
+
+            // 2. Process Data Lines
+            dataLines.forEach((line, index) => {
+                const data = line.split(',').map(item => item.trim());
+
+                if (data.length !== 7) {
+                    console.warn(`Skipping line ${index + 2}: Incorrect number of fields.`);
+                    return;
+                }
+
+                try {
+                    const scores = data.slice(2).map(Number);
+                    if (scores.some(isNaN)) throw new Error('Non-numeric score found.');
+
+                    // Max weights: Quiz(10), Assignment(20), Test(20), Project(20), Final(30)
+                    const totalWeightedScore = scores.reduce((sum, score) => sum + score, 0);
+                    
+                    const gradeInfo = calculateGrade(totalWeightedScore);
+
+                    students.push({
+                        id: data[0],
+                        name: data[1],
+                        quiz: scores[0],
+                        assignment: scores[1],
+                        test: scores[2],
+                        project: scores[3],
+                        finalScore: scores[4],
+                        total: totalWeightedScore,
+                        grade: gradeInfo.grade,
+                        gradeColor: gradeInfo.color,
+                        gradeText: gradeInfo.text
+                    });
+
+                    gradeCounts[gradeInfo.grade]++;
+                    totalScores.push(totalWeightedScore);
+
+                } catch (e) {
+                    console.error(`Failed to process data on line ${index + 2}: ${e.message}`);
+                }
+            });
+
+            // 3. Render Output
+            renderGradeTable(students);
+            renderStatistics(totalScores);
+            renderGradeDistribution(gradeCounts, students.length);
+        }
+
+        // --- Rendering Functions ---
+
+        function renderGradeTable(students) {
+            const tableBody = document.getElementById('gradeTableBody');
+            let html = '';
+
+            students.forEach(s => {
+                const totalText = String(s.total.toFixed(2)).padEnd(5, ' ');
+                
+                // Determine the row style class (using the grade color for the last cell)
+                let gradeCellClasses = `${s.gradeColor} ${s.gradeText} font-bold rounded-r-lg shadow-inner`;
+
+                html += `
+                    <tr class="border-b border-gray-100 hover:bg-gray-50 transition duration-150">
+                        <td>${s.id}</td>
+                        <td class="font-medium text-gray-800">${s.name}</td>
+                        <td>${s.quiz.toFixed(1)}</td>
+                        <td>${s.assignment.toFixed(1)}</td>
+                        <td>${s.test.toFixed(1)}</td>
+                        <td>${s.project.toFixed(1)}</td>
+                        <td>${s.finalScore.toFixed(1)}</td>
+                        <td class="font-bold">${totalText}</td>
+                        <td class="${gradeCellClasses} text-center">${s.grade}</td>
+                    </tr>
+                `;
+            });
+            tableBody.innerHTML = html;
+        }
+        
+        function renderStatistics(totalScores) {
+            const statsDiv = document.getElementById('classStats');
+            const avg = calculateAverage(totalScores);
+            const stdDev = calculateStandardDeviation(totalScores, avg);
+
+            statsDiv.innerHTML = `
+                <div class="space-y-1">
+                    <p class="text-sm">Total Students: <span class="font-bold text-indigo-600">${totalScores.length}</span></p>
+                    <p class="text-sm">Average Score: <span class="font-bold text-teal-600">${avg.toFixed(2)} / 100</span></p>
+                    <p class="text-sm">Standard Deviation: <span class="font-bold text-teal-600">${stdDev.toFixed(2)}</span></p>
+                </div>
+            `;
+        }
+
+        function renderGradeDistribution(gradeCounts, totalStudents) {
+            const chartDiv = document.getElementById('gradeChart');
+            let html = '';
+            
+            // Re-order the chart display A, B, C, D, F
+            const orderedGrades = GRADING_SCALE.map(g => g.grade); 
+            
+            let maxCount = 1; // Used for bar scaling
+            if(totalStudents > 0) {
+                maxCount = Object.values(gradeCounts).reduce((max, count) => Math.max(max, count), 1);
+            }
+
+            orderedGrades.forEach(grade => {
+                const count = gradeCounts[grade] || 0;
+                const percentage = totalStudents > 0 ? (count / totalStudents) : 0;
+                const barWidth = (count / maxCount) * 100; // Calculate width as a percentage of max count
+                const gradeInfo = GRADING_SCALE.find(g => g.grade === grade);
+
+                html += `
+                    <div class="flex items-center space-x-3 py-1">
+                        <span class="font-bold w-4 ${gradeInfo.text}">${grade}</span>
+                        <div class="w-full bg-gray-200 rounded-full h-3">
+                            <div class="h-3 rounded-full ${gradeInfo.bar} transition-all duration-500 ease-out" 
+                                style="width: ${barWidth}%;">
+                            </div>
+                        </div>
+                        <span class="w-16 text-right text-xs font-mono text-gray-600">${percentage.toFixed(2)}%</span>
+                    </div>
+                `;
+            });
+            chartDiv.innerHTML = `<h3 class="text-lg font-semibold mb-3 text-gray-700">Grade Distribution</h3>${html}`;
+        }
+        
+        // --- Event Listener ---
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) {
+                document.getElementById('output').innerHTML = '<p class="text-gray-500">Please select a CSV file.</p>';
+                return;
+            }
+
+            if (!file.name.endsWith('.csv')) {
+                 document.getElementById('output').innerHTML = '<p class="text-red-600 font-semibold">Error: Please select a valid CSV file.</p>';
+                return;
+            }
+
+            document.getElementById('output').innerHTML = '<p class="text-blue-500 font-medium">Reading file...</p>';
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const csvText = e.target.result;
+                processData(csvText);
+            };
+            reader.onerror = () => {
+                document.getElementById('output').innerHTML = '<p class="text-red-600 font-semibold">Error reading file.</p>';
+            };
+            reader.readAsText(file);
+        }
+
+        window.onload = function() {
+            document.getElementById('csvFile').addEventListener('change', handleFileSelect);
+        };
+    </script>
+</head>
+<body class="bg-gray-50 font-sans p-6 md:p-10">
+
+    <div class="max-w-6xl mx-auto space-y-8">
+        
+        <!-- Header & File Input Card -->
+        <header class="bg-white p-6 rounded-xl shadow-lg border-t-4 border-indigo-500">
+            <h1 class="text-3xl font-extrabold text-gray-900 mb-2">Student Grade Analyzer</h1>
+            <p class="text-gray-500 mb-6">Upload a student data CSV file to view grades, statistics, and distribution.</p>
+
+            <div class="flex items-center space-x-4">
+                <input type="file" id="csvFile" accept=".csv" class="hidden" />
+                <label for="csvFile" class="cursor-pointer bg-indigo-600 text-white py-2 px-6 rounded-lg font-semibold shadow-md hover:bg-indigo-700 transition duration-300 transform hover:scale-[1.02]">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline mr-2" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 11.586V3a1 1 0 112 0v8.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" />
+                    </svg>
+                    Select CSV File
+                </label>
+                <div id="output" class="text-sm text-gray-500 italic">No file selected.</div>
+            </div>
+        </header>
+
+        <!-- Main Content Area (Split into Table and Chart) -->
+        <main id="mainContent" class="grid grid-cols-1 lg:grid-cols-4 gap-8">
+            
+            <!-- Student Grade Table (3/4 width) -->
+            <section class="lg:col-span-3 bg-white p-6 rounded-xl shadow-lg overflow-x-auto">
+                <h2 class="text-xl font-semibold text-gray-700 mb-4 border-b pb-2">Student Grade Table</h2>
+                <div class="min-w-full">
+                    <table class="w-full text-sm text-gray-600" id="gradeTable">
+                        <thead class="bg-gray-100 uppercase text-xs text-gray-700">
+                            <tr>
+                                <th class="w-10">ID</th>
+                                <th class="w-40">Full Name</th>
+                                <th>Quiz (10%)</th>
+                                <th>Assign (20%)</th>
+                                <th>Test (20%)</th>
+                                <th>Project (20%)</th>
+                                <th>Final (30%)</th>
+                                <th>Total Score</th>
+                                <th class="w-20 text-center">Grade</th>
+                            </tr>
+                        </thead>
+                        <tbody id="gradeTableBody" class="divide-y divide-gray-100">
+                            <tr><td colspan="9" class="text-center py-8 text-gray-400">Upload a CSV file to see results.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Statistics and Distribution (1/4 width) -->
+            <aside class="lg:col-span-1 space-y-6">
+                
+                <!-- Class Statistics Card -->
+                <div class="bg-white p-6 rounded-xl shadow-lg border-l-4 border-teal-500">
+                    <h3 class="text-lg font-semibold text-gray-700 mb-3">Class Statistics</h3>
+                    <div id="classStats" class="text-gray-800">
+                        <p class="text-sm text-gray-500">Stats will appear here after data upload.</p>
+                    </div>
+                </div>
+
+                <!-- Grade Distribution Chart Card -->
+                <div class="bg-white p-6 rounded-xl shadow-lg border-l-4 border-indigo-500">
+                    <div id="gradeChart" class="text-gray-800">
+                        <h3 class="text-lg font-semibold mb-3 text-gray-700">Grade Distribution</h3>
+                        <p class="text-sm text-gray-500">Chart will appear here after data upload.</p>
+                    </div>
+                </div>
+                
+            </aside>
+        </main>
+        
+    </div>
+</body>
+</html>
